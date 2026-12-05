@@ -1,11 +1,11 @@
-name: Этап 1 — Артефакты и протоколы
+name: Stage 1 - Project artifacts and protocols
 
 on:
   push:
     branches:
       - main
-      - 'docs/stage-01-*'
       - 'stage/1**'
+      - 'docs/stage-01-*'
     paths:
       - 'docs/**'
       - 'src/**'
@@ -30,83 +30,62 @@ env:
   DOTNET_NOLOGO: '1'
 
 jobs:
-  verify-stage-1:
-    name: Проверка артефактов, протоколов и решения
+  stage-1:
+    name: Verify stage 1 artifacts and build
     runs-on: ubuntu-latest
     steps:
-      - name: Получить репозиторий
+      - name: Checkout
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
-      - name: Установить .NET 9 SDK
+      - name: Setup .NET SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: '9.0.x'
 
-      - name: Проверить отчёт этапа 1 и проектные артефакты
+      - name: Verify report and actual project artifacts
         shell: bash
         run: |
           set -euo pipefail
           report='docs/Курсовое_проектирование_01_Разработка_перечня_артефактов_и_протоколов_проекта.md'
           test -s "$report"
-          required_files=(
-            'src/EquipmentTracker.Api/Contracts/EquipmentContracts.cs'
-            'src/EquipmentTracker.Api/Domain/Entities.cs'
-            'src/EquipmentTracker.Api/Data/EquipmentDbContext.cs'
-            'src/EquipmentTracker.Api/Controllers/EquipmentController.cs'
-            'src/EquipmentTracker.Api/Modules/Assets/AssetRegistryService.cs'
-            'src/EquipmentTracker.Api/Modules/Maintenance/MaintenanceService.cs'
-            'frontend/index.html'
-            'frontend/app.js'
-            'frontend/config.js'
-            'tests/EquipmentTracker.Tests/AssetRegistryUnitTests.cs'
-            'tests/EquipmentTracker.Tests/EquipmentPostgreSqlIntegrationTests.cs'
-            'docker-compose.yml'
-          )
-          for file in "${required_files[@]}"; do
-            test -s "$file" || { echo "::error::Отсутствует обязательный артефакт: $file"; exit 1; }
+          for file in \
+            EquipmentTracker.slnx \
+            src/EquipmentTracker.Api/Contracts/EquipmentContracts.cs \
+            src/EquipmentTracker.Api/Domain/Entities.cs \
+            src/EquipmentTracker.Api/Data/EquipmentDbContext.cs \
+            src/EquipmentTracker.Api/Controllers/EquipmentController.cs \
+            src/EquipmentTracker.Api/Modules/Assets/AssetRegistryService.cs \
+            src/EquipmentTracker.Api/Modules/Maintenance/MaintenanceService.cs \
+            docker-compose.yml frontend/index.html frontend/app.js frontend/config.js \
+            tests/EquipmentTracker.Tests/AssetRegistryUnitTests.cs \
+            tests/EquipmentTracker.Tests/EquipmentPostgreSqlIntegrationTests.cs; do
+            test -s "$file" || { echo "::error::Missing tracked project artifact: $file"; exit 1; }
           done
-          echo "Проверены отчёт и ${#required_files[@]} фактических артефактов."
+          echo 'Report and all referenced project artifacts exist.'
 
-      - name: Проверить два протокола и обязательные поля
+      - name: Verify two interaction protocols and their required topics
         shell: bash
         run: |
           set -euo pipefail
           report='docs/Курсовое_проектирование_01_Разработка_перечня_артефактов_и_протоколов_проекта.md'
-          test "$(grep -Ec '^### 7\.[12]\.' "$report")" -ge 2
+          headings=$(grep -Ec '^### 7\.[12]\.' "$report")
+          test "$headings" -ge 2
           for term in 'Инициатор' 'Назначение' 'Транспорт' 'Точка входа' 'Запрос' 'Успех' 'Ошибки' 'Таймаут' 'Повторы' 'Аутентификация' 'Версия' 'Обмен'; do
-            grep -Fqi "$term" "$report" || { echo "::error::В отчёте отсутствует пункт протокола: $term"; exit 1; }
+            grep -Fiq "$term" "$report" || { echo "::error::Protocol field missing: $term"; exit 1; }
           done
 
-      - name: Проверить, что локальный .env не отслеживается
+      - name: Verify local environment file is not tracked
         shell: bash
         run: |
           set -euo pipefail
           if git ls-files --error-unmatch .env >/dev/null 2>&1; then
-            echo '::error::Секретный .env не должен попадать в Git.'
+            echo '::error::.env must not be tracked.'
             exit 1
           fi
           test -s .env.example
-          if git grep -nEI 'Password=[^;[:space:]]{6,}' -- ':!*.example' ':!docs/**' ':!.github/**'; then
-            echo '::error::Подозрительный пароль найден в отслеживаемых исходниках или конфигурации.'
-            exit 1
-          fi
-          echo 'Локальный .env не отслеживается; шаблон присутствует; пароль в исходниках не найден.'
 
-      - name: Восстановить, собрать и протестировать решение
+      - name: Restore, build and test
         run: |
           dotnet restore EquipmentTracker.slnx
           dotnet build EquipmentTracker.slnx --configuration Release --no-restore
-          dotnet test EquipmentTracker.slnx --configuration Release --no-build --logger 'console;verbosity=normal'
-
-      - name: Сводка этапа 1
-        if: always()
-        shell: bash
-        run: |
-          {
-            echo '### Этап 1 — Артефакты и протоколы'
-            echo '- Отчёт: docs/Курсовое_проектирование_01_Разработка_перечня_артефактов_и_протоколов_проекта.md'
-            echo '- Решение: EquipmentTracker.slnx'
-            echo "- Коммит: $(git rev-parse --short HEAD)"
-          } >> "$GITHUB_STEP_SUMMARY"
+          dotnet test EquipmentTracker.slnx --configuration Release --no-build

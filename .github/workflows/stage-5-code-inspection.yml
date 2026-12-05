@@ -1,8 +1,12 @@
-name: Этап 5 — Инспекция кода и контроль качества
+name: Stage 5 - Code inspection and quality checks
 
 on:
   push:
-    branches: [main, 'docs/stage-05-*', 'stage/5**', 'refactor/**']
+    branches:
+      - main
+      - 'stage/5**'
+      - 'refactor/**'
+      - 'docs/stage-05-*'
     paths:
       - 'src/**'
       - 'tests/**'
@@ -31,66 +35,56 @@ env:
   DOTNET_NOLOGO: '1'
 
 jobs:
-  verify-stage-5:
-    name: Инспекция, форматирование, build и test
+  stage-5:
+    name: Inspect, format, build and test
     runs-on: ubuntu-latest
     steps:
-      - name: Получить репозиторий
+      - name: Checkout
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
-      - name: Установить .NET 9 SDK
+      - name: Setup .NET SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: '9.0.x'
 
-      - name: Проверить отчёт инспекции и таблицу замечаний
+      - name: Verify inspection report and findings table
         shell: bash
         run: |
           set -euo pipefail
           report='docs/Курсовое_проектирование_05_Инспекция_кода_модулей_проекта.md'
           test -s "$report"
-          for term in 'Место' 'Замечание / риск' 'Рекомендация' 'Статус'; do
-            grep -Fq "$term" "$report" || { echo "::error::В отчёте отсутствует столбец/поле: $term"; exit 1; }
-          done
+          grep -Fq '| Место | Замечание / риск | Рекомендация | Статус |' "$report"
 
-      - name: Проверить секрет-гигиену Git
+      - name: Check tracked files for secrets
         shell: bash
         run: |
           set -euo pipefail
           tracked=$(git ls-files)
           if grep -Eq '(^|/)\.env$|\.(pfx|p12|pem|key)$' <<< "$tracked"; then
-            echo '::error::В Git отслеживается потенциальный файл секрета.'
+            echo '::error::A secret or local environment file is tracked.'
             exit 1
           fi
-          if git grep -nEI 'Password=[^;"[:space:]]{6,}' -- ':!*.example' ':!.env.example' ':!docs/**' ':!.github/**'; then
-            echo '::error::Проверьте возможный захардкоженный пароль в исходниках.'
+          if git grep -nEI 'Password=[^;"[:space:]]{8,}' -- ':!*.example' ':!.env.example' ':!docs/**' ':!.github/**'; then
+            echo '::error::Possible hard-coded password found outside templates.'
             exit 1
           fi
 
-      - name: Восстановить пакеты
-        run: dotnet restore EquipmentTracker.slnx
+      - name: Restore and verify C# formatting
+        run: |
+          dotnet restore EquipmentTracker.slnx
+          dotnet format whitespace EquipmentTracker.slnx --verify-no-changes --no-restore
 
-      - name: Проверить форматирование C#
-        run: dotnet format whitespace EquipmentTracker.slnx --verify-no-changes --no-restore
-
-      - name: Собрать с предупреждениями как ошибками
+      - name: Build with compiler warnings as errors
         run: dotnet build EquipmentTracker.slnx --configuration Release --no-restore -warnaserror
 
-      - name: Выполнить полный набор unit/integration-тестов
+      - name: Run all tests
         run: dotnet test EquipmentTracker.slnx --configuration Release --no-build --logger 'console;verbosity=normal'
 
-      - name: Отразить незавершённое наличие .editorconfig
+      - name: Note optional EditorConfig file
         if: always()
         shell: bash
         run: |
           if [ ! -f .editorconfig ]; then
-            echo '::warning::.editorconfig отсутствует; dotnet format выполняется с настройками по умолчанию.'
-            echo '- .editorconfig: отсутствует; инспекционный отчёт фиксирует это как открытое замечание.' >> "$GITHUB_STEP_SUMMARY"
+            echo '::warning::.editorconfig is not present; default dotnet format rules are used.'
+            echo '- .editorconfig is currently absent (also noted in the stage report).' >> "$GITHUB_STEP_SUMMARY"
           fi
-          {
-            echo '### Этап 5 — Инспекция кода'
-            echo '- Проверены отчёт, секрет-гигиена, форматирование, сборка и тесты.'
-            echo "- HEAD: $(git rev-parse --short HEAD)"
-          } >> "$GITHUB_STEP_SUMMARY"

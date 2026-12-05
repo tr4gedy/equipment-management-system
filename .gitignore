@@ -68,7 +68,7 @@ secrets.json
 *.pem
 *.key
 
-data/
+/data/
 *.db
 # Frontend tooling
 node_modules/

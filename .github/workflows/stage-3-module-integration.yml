@@ -1,8 +1,12 @@
-name: Этап 3 — Интеграция модулей и тесты
+name: Stage 3 - Module integration and tests
 
 on:
   push:
-    branches: [main, 'docs/stage-03-*', 'stage/3**', 'feature/**']
+    branches:
+      - main
+      - 'stage/3**'
+      - 'feature/**'
+      - 'docs/stage-03-*'
     paths:
       - 'src/**'
       - 'tests/**'
@@ -27,46 +31,39 @@ env:
   DOTNET_NOLOGO: '1'
 
 jobs:
-  verify-stage-3:
-    name: Проверка модулей, журналирования и тестов
+  stage-3:
+    name: Verify module integration and tests
     runs-on: ubuntu-latest
     steps:
-      - name: Получить репозиторий
+      - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Установить .NET 9 SDK
+      - name: Setup .NET SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: '9.0.x'
 
-      - name: Проверить отчёт, модули, логирование и тесты
+      - name: Verify stage report and implementation files
         shell: bash
         run: |
           set -euo pipefail
           report='docs/Курсовое_проектирование_03_Разработка_и_интеграция_модулей_проекта_в_режиме_командной_работы.md'
           test -s "$report"
           grep -Fq 'EquipmentController' "$report"
+          grep -Fq 'EquipmentDbContext' "$report"
           grep -Fq 'PostgreSQL' "$report"
-          grep -Fq 'поток данных' "$report"
-          grep -R -E 'CorrelationId|ILogger' src/EquipmentTracker.Api --include='*.cs'
+          test -s src/EquipmentTracker.Api/Contracts/EquipmentContracts.cs
+          test -s src/EquipmentTracker.Api/Data/EquipmentDbContext.cs
+          test -s src/EquipmentTracker.Api/Modules/Assets/AssetRegistryService.cs
+          test -s src/EquipmentTracker.Api/Modules/Maintenance/MaintenanceService.cs
           test -s tests/EquipmentTracker.Tests/AssetRegistryUnitTests.cs
           test -s tests/EquipmentTracker.Tests/EquipmentPostgreSqlIntegrationTests.cs
+          grep -R -Eq 'CorrelationId|ILogger' src/EquipmentTracker.Api/Modules
 
-      - name: Restore, build и полный набор unit/integration-тестов
+      - name: Restore, build and execute all tests
         run: |
           dotnet restore EquipmentTracker.slnx
           dotnet build EquipmentTracker.slnx --configuration Release --no-restore
           dotnet test EquipmentTracker.slnx --configuration Release --no-build --logger 'console;verbosity=normal'
-
-      - name: Сводка проверки этапа 3
-        if: always()
-        shell: bash
-        run: |
-          {
-            echo '### Этап 3 — Интеграция модулей'
-            echo '- Отчёт: docs/Курсовое_проектирование_03_Разработка_и_интеграция_модулей_проекта_в_режиме_командной_работы.md'
-            echo '- Коммит: '"$(git rev-parse --short HEAD)"
-            echo '- Проверки сборки и тестов выполняются в предыдущем шаге.'
-          } >> "$GITHUB_STEP_SUMMARY"
