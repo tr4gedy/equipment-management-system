@@ -1,0 +1,72 @@
+name: Этап 4 — Отладка модулей и регрессионные проверки
+
+on:
+  push:
+    branches: [main, 'docs/stage-04-*', 'stage/4**', 'fix/**']
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'docs/**'
+      - '*.slnx'
+      - '.github/workflows/stage-4-module-debugging.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'docs/**'
+      - '*.slnx'
+      - '.github/workflows/stage-4-module-debugging.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  verify-stage-4:
+    name: Проверка исправлений, регрессионных тестов и истории
+    runs-on: ubuntu-latest
+    steps:
+      - name: Получить историю для проверки исправлений
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Установить .NET 9 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Проверить отчёт этапа 4 и соответствующие фиксы
+        shell: bash
+        run: |
+          set -euo pipefail
+          report='docs/Курсовое_проектирование_04_Отладка_отдельных_модулей_программного_проекта.md'
+          test -s "$report"
+          grep -Fq 'de98f5d' "$report"
+          grep -Fq '7b0219a' "$report"
+          grep -Fq 'InputValidationTests' "$report"
+          git merge-base --is-ancestor de98f5d HEAD
+          git merge-base --is-ancestor 7b0219a HEAD
+          test -s tests/EquipmentTracker.Tests/InputValidationTests.cs
+
+      - name: Сборка и полный запуск тестов с PostgreSQL
+        run: |
+          dotnet restore EquipmentTracker.slnx
+          dotnet build EquipmentTracker.slnx --configuration Release --no-restore
+          dotnet test EquipmentTracker.slnx --configuration Release --no-build --logger 'console;verbosity=normal'
+
+      - name: Сводка этапа 4
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo '### Этап 4 — Отладка модулей'
+            echo '- Отчёт содержит подтверждённые фиксы и ограничения исходных диагностических данных.'
+            echo '- Проверены commit ancestry для исправлений валидации.'
+            echo "- HEAD: $(git rev-parse --short HEAD)"
+          } >> "$GITHUB_STEP_SUMMARY"

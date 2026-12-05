@@ -1,0 +1,96 @@
+name: Этап 5 — Инспекция кода и контроль качества
+
+on:
+  push:
+    branches: [main, 'docs/stage-05-*', 'stage/5**', 'refactor/**']
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'docs/**'
+      - '*.slnx'
+      - '.gitignore'
+      - '.editorconfig'
+      - '.github/workflows/stage-5-code-inspection.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'docs/**'
+      - '*.slnx'
+      - '.gitignore'
+      - '.editorconfig'
+      - '.github/workflows/stage-5-code-inspection.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  verify-stage-5:
+    name: Инспекция, форматирование, build и test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Получить репозиторий
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Установить .NET 9 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Проверить отчёт инспекции и таблицу замечаний
+        shell: bash
+        run: |
+          set -euo pipefail
+          report='docs/Курсовое_проектирование_05_Инспекция_кода_модулей_проекта.md'
+          test -s "$report"
+          for term in 'Место' 'Замечание / риск' 'Рекомендация' 'Статус'; do
+            grep -Fq "$term" "$report" || { echo "::error::В отчёте отсутствует столбец/поле: $term"; exit 1; }
+          done
+
+      - name: Проверить секрет-гигиену Git
+        shell: bash
+        run: |
+          set -euo pipefail
+          tracked=$(git ls-files)
+          if grep -Eq '(^|/)\.env$|\.(pfx|p12|pem|key)$' <<< "$tracked"; then
+            echo '::error::В Git отслеживается потенциальный файл секрета.'
+            exit 1
+          fi
+          if git grep -nEI 'Password=[^;"[:space:]]{6,}' -- ':!*.example' ':!.env.example' ':!docs/**' ':!.github/**'; then
+            echo '::error::Проверьте возможный захардкоженный пароль в исходниках.'
+            exit 1
+          fi
+
+      - name: Восстановить пакеты
+        run: dotnet restore EquipmentTracker.slnx
+
+      - name: Проверить форматирование C#
+        run: dotnet format whitespace EquipmentTracker.slnx --verify-no-changes --no-restore
+
+      - name: Собрать с предупреждениями как ошибками
+        run: dotnet build EquipmentTracker.slnx --configuration Release --no-restore -warnaserror
+
+      - name: Выполнить полный набор unit/integration-тестов
+        run: dotnet test EquipmentTracker.slnx --configuration Release --no-build --logger 'console;verbosity=normal'
+
+      - name: Отразить незавершённое наличие .editorconfig
+        if: always()
+        shell: bash
+        run: |
+          if [ ! -f .editorconfig ]; then
+            echo '::warning::.editorconfig отсутствует; dotnet format выполняется с настройками по умолчанию.'
+            echo '- .editorconfig: отсутствует; инспекционный отчёт фиксирует это как открытое замечание.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          {
+            echo '### Этап 5 — Инспекция кода'
+            echo '- Проверены отчёт, секрет-гигиена, форматирование, сборка и тесты.'
+            echo "- HEAD: $(git rev-parse --short HEAD)"
+          } >> "$GITHUB_STEP_SUMMARY"
