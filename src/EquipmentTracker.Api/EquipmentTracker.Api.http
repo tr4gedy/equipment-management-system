@@ -1,0 +1,8 @@
+@EquipmentTracker.
+
+_HostAddress = http://localhost:5167
+
+GET {{EquipmentTracker.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
