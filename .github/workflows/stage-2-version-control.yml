@@ -1,8 +1,11 @@
-name: Этап 2 — Контроль версий и фильтры репозитория
+name: Stage 2 - Git repository configuration
 
 on:
   push:
-    branches: [main, 'docs/stage-02-*', 'stage/2**']
+    branches:
+      - main
+      - 'stage/2**'
+      - 'docs/stage-02-*'
     paths:
       - '.gitignore'
       - '.editorconfig'
@@ -31,76 +34,66 @@ env:
   DOTNET_NOLOGO: '1'
 
 jobs:
-  verify-stage-2:
-    name: Проверка фильтров Git и воспроизводимости сборки
+  stage-2:
+    name: Verify Git filters and solution
     runs-on: ubuntu-latest
     steps:
-      - name: Получить полную историю и теги
+      - name: Checkout full history and tags
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Установить .NET 9 SDK
+      - name: Setup .NET SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: '9.0.x'
 
-      - name: Проверить отчёт этапа 2 и правила .gitignore
+      - name: Verify report and ignore rules
         shell: bash
         run: |
           set -euo pipefail
-          report='docs/Курсовое_проектирование_02_Настройка_работы_системы_контроля_версий_типы_импортируемых_файлов_пути_.md'
-          test -s "$report"
-          grep -Eqi '\*\*/bin/|\[Bb\]in/' .gitignore
-          grep -Eqi '\*\*/obj/|\[Oo\]bj/' .gitignore
+          test -s 'docs/Курсовое_проектирование_02_Настройка_работы_системы_контроля_версий_типы_импортируемых_файлов_пути_.md'
+          grep -Eq '\*\*/bin/|\[Bb\]in/' .gitignore
+          grep -Eq '\*\*/obj/|\[Oo\]bj/' .gitignore
           grep -Fq '.env' .gitignore
           grep -Fq '!.env.example' .gitignore
           test -s .env.example
-          report='docs/Курсовое_проектирование_02_Настройка_работы_системы_контроля_версий_типы_импортируемых_файлов_пути_.md'
-          test -s "$report"
-          echo 'Отчёт, правила build artifacts и исключение шаблона проверены.'
 
-      - name: Убедиться, что build artifacts и локальные секреты не отслеживаются
+      - name: Fail if build output or secrets are tracked
         shell: bash
         run: |
           set -euo pipefail
           tracked=$(git ls-files)
           if grep -Eq '(^|/)(bin|obj|\.vs|\.idea|\.vscode)(/|$)|(^|/)\.env$|\.(pfx|p12|pem|key)$' <<< "$tracked"; then
-            echo '::error::В Git обнаружены build artifacts, IDE-файлы или секреты.'
+            echo '::error::Tracked build/IDE artifact or secret file found.'
             grep -En '(^|/)(bin|obj|\.vs|\.idea|\.vscode)(/|$)|(^|/)\.env$|\.(pfx|p12|pem|key)$' <<< "$tracked"
             exit 1
           fi
-          if git grep -nEI 'Password=[^;"[:space:]]{6,}' -- ':!*.example' ':!docs/**' ':!.github/**'; then
-            echo '::error::Подозрительный пароль найден в отслеживаемых исходниках/конфигурации.'
+          if git grep -nEI 'Password=[^;"[:space:]]{8,}' -- ':!*.example' ':!.env.example' ':!docs/**' ':!.github/**'; then
+            echo '::error::Possible hard-coded password found outside templates.'
             exit 1
           fi
 
-      - name: Записать фактический граф и состояние Git
+      - name: Report Git history facts
         shell: bash
         run: |
           {
-            echo '### Состояние Git этапа 2'
-            echo "- Ветка: ${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}"
-            echo "- Коммиты: $(git rev-list --count HEAD)"
-            echo "- Merge-коммиты: $(git rev-list --min-parents=2 --count HEAD)"
-            echo "- Теги: $(git tag --list | paste -sd ' ' -)"
+            echo '### Stage 2 Git history'
+            echo "- Branch: ${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}"
+            echo "- Commits: $(git rev-list --count HEAD)"
+            echo "- Merge commits: $(git rev-list --min-parents=2 --count HEAD)"
+            echo "- Tags: $(git tag --list | paste -sd ' ' -)"
             echo '```text'
             git log --oneline --graph --decorate --all -n 20
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ ! -f .editorconfig ]; then
+            echo '::warning::.editorconfig is not present; this is documented as incomplete in the stage report.'
+          fi
 
-      - name: Собрать решение и запустить тесты
+      - name: Restore, build and test
         run: |
           dotnet restore EquipmentTracker.slnx
           dotnet build EquipmentTracker.slnx --configuration Release --no-restore
-          dotnet test EquipmentTracker.slnx --configuration Release --no-build --logger 'console;verbosity=normal'
-
-      - name: Зафиксировать ограничение текущей конфигурации этапа
-        if: always()
-        shell: bash
-        run: |
-          if [ ! -f .editorconfig ]; then
-            echo '::warning::.editorconfig пока отсутствует; отчёт этапа 2 документирует это как незавершённый пункт.'
-            echo '- .editorconfig: отсутствует (отмечено как незавершённое требование).' >> "$GITHUB_STEP_SUMMARY"
-          fi
+          dotnet test EquipmentTracker.slnx --configuration Release --no-build

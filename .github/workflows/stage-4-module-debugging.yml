@@ -1,8 +1,12 @@
-name: Этап 4 — Отладка модулей и регрессионные проверки
+name: Stage 4 - Debugging and regression tests
 
 on:
   push:
-    branches: [main, 'docs/stage-04-*', 'stage/4**', 'fix/**']
+    branches:
+      - main
+      - 'stage/4**'
+      - 'fix/**'
+      - 'docs/stage-04-*'
     paths:
       - 'src/**'
       - 'tests/**'
@@ -27,21 +31,21 @@ env:
   DOTNET_NOLOGO: '1'
 
 jobs:
-  verify-stage-4:
-    name: Проверка исправлений, регрессионных тестов и истории
+  stage-4:
+    name: Verify fixes and regression coverage
     runs-on: ubuntu-latest
     steps:
-      - name: Получить историю для проверки исправлений
+      - name: Checkout full history
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Установить .NET 9 SDK
+      - name: Setup .NET SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: '9.0.x'
 
-      - name: Проверить отчёт этапа 4 и соответствующие фиксы
+      - name: Verify report, validation fixes and tests
         shell: bash
         run: |
           set -euo pipefail
@@ -49,24 +53,14 @@ jobs:
           test -s "$report"
           grep -Fq 'de98f5d' "$report"
           grep -Fq '7b0219a' "$report"
-          grep -Fq 'InputValidationTests' "$report"
+          test -s tests/EquipmentTracker.Tests/InputValidationTests.cs
+          grep -Fq 'Enum.IsDefined(request.Type)' src/EquipmentTracker.Api/Modules/Maintenance/MaintenanceService.cs
+          grep -Fq 'Enum.IsDefined(request.Category)' src/EquipmentTracker.Api/Modules/Assets/AssetRegistryService.cs
           git merge-base --is-ancestor de98f5d HEAD
           git merge-base --is-ancestor 7b0219a HEAD
-          test -s tests/EquipmentTracker.Tests/InputValidationTests.cs
 
-      - name: Сборка и полный запуск тестов с PostgreSQL
+      - name: Restore, build and execute all tests
         run: |
           dotnet restore EquipmentTracker.slnx
           dotnet build EquipmentTracker.slnx --configuration Release --no-restore
           dotnet test EquipmentTracker.slnx --configuration Release --no-build --logger 'console;verbosity=normal'
-
-      - name: Сводка этапа 4
-        if: always()
-        shell: bash
-        run: |
-          {
-            echo '### Этап 4 — Отладка модулей'
-            echo '- Отчёт содержит подтверждённые фиксы и ограничения исходных диагностических данных.'
-            echo '- Проверены commit ancestry для исправлений валидации.'
-            echo "- HEAD: $(git rev-parse --short HEAD)"
-          } >> "$GITHUB_STEP_SUMMARY"
