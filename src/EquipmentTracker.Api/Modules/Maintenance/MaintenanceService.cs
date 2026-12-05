@@ -9,8 +9,16 @@ public sealed class MaintenanceService(EquipmentDbContext db, ILogger<Maintenanc
 {
     public async Task<OperationResult<MaintenanceRecordDto>> RegisterMaintenanceAsync(Guid assetId, RegisterMaintenanceRequest request, string correlationId, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(request.Description)) return OperationResult<MaintenanceRecordDto>.Failure("VALIDATION_ERROR", "Maintenance description is required.", 400);
-        if (request.Cost < 0) return OperationResult<MaintenanceRecordDto>.Failure("VALIDATION_ERROR", "Maintenance cost cannot be negative.", 400);
+        if (!Enum.IsDefined(request.Type))
+            return OperationResult<MaintenanceRecordDto>.Failure("VALIDATION_ERROR", "Maintenance type is invalid.", 400);
+        if (string.IsNullOrWhiteSpace(request.Description))
+            return OperationResult<MaintenanceRecordDto>.Failure("VALIDATION_ERROR", "Maintenance description is required.", 400);
+        if (request.Description.Trim().Length > 1000)
+            return OperationResult<MaintenanceRecordDto>.Failure("VALIDATION_ERROR", "Maintenance description cannot exceed 1000 characters.", 400);
+        if (request.Cost < 0)
+            return OperationResult<MaintenanceRecordDto>.Failure("VALIDATION_ERROR", "Maintenance cost cannot be negative.", 400);
+        if (request.PerformedBy?.Trim().Length > 150)
+            return OperationResult<MaintenanceRecordDto>.Failure("VALIDATION_ERROR", "PerformedBy cannot exceed 150 characters.", 400);
         var asset = await db.Assets.FirstOrDefaultAsync(a => a.Id == assetId, ct);
         if (asset is null) return OperationResult<MaintenanceRecordDto>.Failure("ASSET_NOT_FOUND", $"Asset '{assetId}' was not found.", 404);
         if (asset.Status == EquipmentStatus.Decommissioned) return OperationResult<MaintenanceRecordDto>.Failure("INVALID_ASSET_STATE", "Cannot register maintenance for a decommissioned asset.", 409);
