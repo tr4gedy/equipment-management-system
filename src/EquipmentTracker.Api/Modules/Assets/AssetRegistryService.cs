@@ -97,8 +97,12 @@ public sealed class AssetRegistryService(EquipmentDbContext db, ILogger<AssetReg
 
     public async Task<OperationResult<AssetDto>> CreateAssetAsync(CreateAssetRequest request, string correlationId, CancellationToken ct = default)
     {
+        if (!Enum.IsDefined(request.Category))
+            return OperationResult<AssetDto>.Failure("VALIDATION_ERROR", "Equipment category is invalid.", 400);
         if (string.IsNullOrWhiteSpace(request.InventoryNumber) || string.IsNullOrWhiteSpace(request.SerialNumber) || string.IsNullOrWhiteSpace(request.ModelName))
             return OperationResult<AssetDto>.Failure("VALIDATION_ERROR", "InventoryNumber, SerialNumber, and ModelName are required.", 400);
+        if (request.InventoryNumber.Trim().Length > 100 || request.SerialNumber.Trim().Length > 120 || request.ModelName.Trim().Length > 200)
+            return OperationResult<AssetDto>.Failure("VALIDATION_ERROR", "InventoryNumber, SerialNumber, or ModelName exceeds the allowed length.", 400);
         var inventory = request.InventoryNumber.Trim();
         var serial = request.SerialNumber.Trim();
         if (await db.Assets.AnyAsync(a => a.InventoryNumber == inventory || a.SerialNumber == serial, ct))
@@ -117,8 +121,12 @@ public sealed class AssetRegistryService(EquipmentDbContext db, ILogger<AssetReg
 
     public async Task<OperationResult<AssetDto>> UpdateAssetAsync(Guid id, UpdateAssetRequest request, string correlationId, CancellationToken ct = default)
     {
+        if (!Enum.IsDefined(request.Category) || !Enum.IsDefined(request.Status))
+            return OperationResult<AssetDto>.Failure("VALIDATION_ERROR", "Equipment category or status is invalid.", 400);
         if (string.IsNullOrWhiteSpace(request.InventoryNumber) || string.IsNullOrWhiteSpace(request.SerialNumber) || string.IsNullOrWhiteSpace(request.ModelName))
             return OperationResult<AssetDto>.Failure("VALIDATION_ERROR", "InventoryNumber, SerialNumber, and ModelName are required.", 400);
+        if (request.InventoryNumber.Trim().Length > 100 || request.SerialNumber.Trim().Length > 120 || request.ModelName.Trim().Length > 200)
+            return OperationResult<AssetDto>.Failure("VALIDATION_ERROR", "InventoryNumber, SerialNumber, or ModelName exceeds the allowed length.", 400);
         var asset = await db.Assets.FirstOrDefaultAsync(a => a.Id == id, ct);
         if (asset is null) return OperationResult<AssetDto>.Failure("ASSET_NOT_FOUND", "Asset not found.", 404);
         var inventory = request.InventoryNumber.Trim();
